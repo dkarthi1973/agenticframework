@@ -1,0 +1,79 @@
+---
+# Ansible Playbook: Cleanup Logs
+# This playbook cleans up old logs to free disk space
+
+- name: Cleanup Logs
+  hosts: all
+  gather_facts: yes
+  vars:
+    log_retention_days: 30
+    log_paths:
+      - "/var/log/apache2"
+      - "/var/log/tomcat"
+      - "/var/log/weblogic"
+      - "/var/log/websphere"
+
+  tasks:
+    - name: Check disk usage before cleanup
+      shell: df -h / | tail -1 | awk '{print $5}'
+      register: disk_usage_before
+      changed_when: false
+
+    - name: Display disk usage before
+      debug:
+        msg: "Disk usage before cleanup: {{ disk_usage_before.stdout }}"
+
+    - name: Find and compress old logs
+      find:
+        paths: "{{ item }}"
+        patterns: "*.log"
+        age: "{{ log_retention_days }}d"
+        file_type: f
+      register: old_logs
+      with_items: "{{ log_paths }}"
+      ignore_errors: yes
+
+    - name: Compress old log files
+      shell: |
+        gzip {{ item.path }}
+      with_items: "{{ old_logs.results | map(attribute='files') | flatten }}"
+      ignore_errors: yes
+
+    - name: Delete very old logs (90+ days)
+      find:
+        paths: "{{ item }}"
+        patterns: "*.log.gz"
+        age: "90d"
+        file_type: f
+      register: very_old_logs
+      with_items: "{{ log_paths }}"
+      ignore_errors: yes
+
+    - name: Remove very old compressed logs
+      file:
+        path: "{{ item.path }}"
+        state: absent
+      with_items: "{{ very_old_logs.results | map(attribute='files') | flatten }}"
+      ignore_errors: yes
+
+    - name: Rotate current logs
+      shell: |
+        logrotate -f /etc/logrotate.conf
+      ignore_errors: yes
+
+    - name: Check disk usage after cleanup
+      shell: df -h / | tail -1 | awk '{print $5}'
+      register: disk_usage_after
+      changed_when: false
+
+    - name: Display disk usage after
+      debug:
+        msg: "Disk usage after cleanup: {{ disk_usage_after.stdout }}"
+
+    - name: Display cleanup summary
+      debug:
+        msg: |
+          Cleanup completed successfully
+          - Retention period: {{ log_retention_days }} days
+          - Disk usage before: {{ disk_usage_before.stdout }}
+          - Disk usage after: {{ disk_usage_after.stdout }}

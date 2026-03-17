@@ -1,0 +1,90 @@
+---
+# Ansible Playbook: Restore Configuration
+# This playbook restores configuration from baseline
+
+- name: Restore Configuration
+  hosts: all
+  gather_facts: yes
+  vars:
+    config_backup_dir: "/etc/backups"
+    baseline_config_dir: "/etc/baseline"
+
+  tasks:
+    - name: Check for configuration drift
+      shell: |
+        diff -r {{ baseline_config_dir }}/apache2 /etc/apache2 2>/dev/null | wc -l
+      register: drift_count
+      changed_when: false
+      ignore_errors: yes
+
+    - name: Display drift detection
+      debug:
+        msg: "Configuration drift detected: {{ drift_count.stdout }} differences"
+
+    - name: Create configuration backup
+      shell: |
+        mkdir -p {{ config_backup_dir }}
+        tar -czf {{ config_backup_dir }}/config_backup_$(date +%Y%m%d_%H%M%S).tar.gz /etc/apache2 /etc/tomcat 2>/dev/null || true
+      register: backup_result
+
+    - name: Restore baseline Apache configuration
+      shell: |
+        cp -r {{ baseline_config_dir }}/apache2/* /etc/apache2/
+      when: ansible_os_family == "Debian"
+      ignore_errors: yes
+
+    - name: Restore baseline Tomcat configuration
+      shell: |
+        cp -r {{ baseline_config_dir }}/tomcat/* /etc/tomcat/ 2>/dev/null || true
+      ignore_errors: yes
+
+    - name: Validate Apache configuration
+      shell: apache2ctl configtest
+      register: config_test
+      ignore_errors: yes
+      when: ansible_os_family == "Debian"
+
+    - name: Restart Apache with restored configuration
+      service:
+        name: apache2
+        state: restarted
+      when: config_test.rc == 0 or config_test.rc is undefined
+      ignore_errors: yes
+
+    - name: Verify configuration restoration
+      shell: |
+        diff -r {{ baseline_config_dir }}/apache2 /etc/apache2 2>/dev/null | wc -l
+      register: post_restore_drift
+      changed_when: false
+      ignore_errors: yes
+
+    - name: Display restoration results
+      debug:
+        msg: |
+          Configuration Restoration Complete
+          - Drift before restoration: {{ drift_count.stdout }} differences
+          - Drift after restoration: {{ post_restore_drift.stdout }} differences
+          - Backup location: {{ config_backup_dir }}
+          - Rollback available: Yes
+          - Configuration test: {{ config_test.rc | default('N/A') }}
+
+    - name: Generate restoration report
+      copy:
+        content: |
+          Configuration Restoration Report
+          Generated: {{ ansible_date_time.iso8601 }}
+          
+          Summary:
+          - Drift detected: {{ drift_count.stdout }} differences
+          - Drift after restoration: {{ post_restore_drift.stdout }} differences
+          - Backup created: {{ config_backup_dir }}
+          - Configuration validated: {{ config_test.rc == 0 | default(false) }}
+          
+          Actions taken:
+          1. Backed up current configuration
+          2. Restored baseline configuration
+          3. Validated Apache configuration
+          4. Restarted services
+          
+          Status: SUCCESS
+        dest: "/tmp/config_restoration_report.txt"

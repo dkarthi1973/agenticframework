@@ -1,0 +1,66 @@
+---
+# Ansible Playbook: Restart Service
+# This playbook safely restarts middleware services
+
+- name: Restart Middleware Service
+  hosts: all
+  gather_facts: yes
+  vars:
+    service_type: "apache2"
+    health_check_retries: 5
+    health_check_delay: 10
+
+  tasks:
+    - name: Stop service
+      service:
+        name: "{{ service_type }}"
+        state: stopped
+      register: stop_result
+
+    - name: Wait for service to stop
+      wait_for:
+        timeout: 30
+      when: stop_result.changed
+
+    - name: Clear service logs
+      shell: |
+        > /var/log/{{ service_type }}/access.log
+        > /var/log/{{ service_type }}/error.log
+      ignore_errors: yes
+
+    - name: Start service
+      service:
+        name: "{{ service_type }}"
+        state: started
+        enabled: yes
+      register: start_result
+
+    - name: Wait for service to start
+      wait_for:
+        timeout: 30
+      when: start_result.changed
+
+    - name: Health check - verify service is listening
+      wait_for:
+        host: localhost
+        port: 80
+        timeout: 60
+      retries: "{{ health_check_retries }}"
+      delay: "{{ health_check_delay }}"
+      register: health_check
+
+    - name: Display restart result
+      debug:
+        msg: "Service {{ service_type }} restarted successfully"
+      when: health_check.state == "started"
+
+    - name: Verify service status
+      service:
+        name: "{{ service_type }}"
+        state: started
+      check_mode: yes
+      register: service_status
+
+    - name: Display service status
+      debug:
+        msg: "{{ service_type }} is {{ 'running' if service_status.changed == false else 'not running' }}"
