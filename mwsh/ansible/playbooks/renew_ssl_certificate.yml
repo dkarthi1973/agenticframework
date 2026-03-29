@@ -1,0 +1,79 @@
+---
+# Ansible Playbook: Renew SSL Certificate
+# This playbook handles SSL certificate renewal for middleware instances
+
+- name: Renew SSL Certificate
+  hosts: all
+  gather_facts: yes
+  vars:
+    cert_path: "/etc/ssl/certs"
+    key_path: "/etc/ssl/private"
+    days_valid: 365
+
+  tasks:
+    - name: Check current certificate expiry
+      shell: |
+        openssl x509 -in {{ cert_path }}/middleware.crt -noout -enddate
+      register: cert_expiry
+      changed_when: false
+
+    - name: Display current certificate expiry
+      debug:
+        msg: "{{ cert_expiry.stdout }}"
+
+    - name: Generate new private key
+      openssl_privatekey:
+        path: "{{ key_path }}/middleware.key"
+        size: 2048
+        type: RSA
+
+    - name: Generate certificate signing request
+      openssl_csr:
+        path: "{{ cert_path }}/middleware.csr"
+        privatekey_path: "{{ key_path }}/middleware.key"
+        common_name: "middleware.example.com"
+        organization_name: "Example Corp"
+        country_name: "US"
+
+    - name: Generate self-signed certificate
+      openssl_certificate:
+        path: "{{ cert_path }}/middleware.crt"
+        privatekey_path: "{{ key_path }}/middleware.key"
+        csr_path: "{{ cert_path }}/middleware.csr"
+        provider: selfsigned
+        selfsigned_days: "{{ days_valid }}"
+
+    - name: Verify new certificate
+      shell: |
+        openssl x509 -in {{ cert_path }}/middleware.crt -noout -enddate
+      register: new_cert_expiry
+      changed_when: false
+
+    - name: Display new certificate expiry
+      debug:
+        msg: "{{ new_cert_expiry.stdout }}"
+
+    - name: Restart web server
+      service:
+        name: apache2
+        state: restarted
+      when: ansible_os_family == "Debian"
+
+    - name: Restart web server (RedHat)
+      service:
+        name: httpd
+        state: restarted
+      when: ansible_os_family == "RedHat"
+
+    - name: Verify service is running
+      service:
+        name: apache2
+        state: started
+        enabled: yes
+      when: ansible_os_family == "Debian"
+
+  handlers:
+    - name: Restart Apache
+      service:
+        name: apache2
+        state: restarted

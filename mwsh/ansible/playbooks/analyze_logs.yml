@@ -1,0 +1,94 @@
+---
+# Ansible Playbook: Analyze Logs
+# This playbook analyzes logs for errors and issues
+
+- name: Analyze Logs
+  hosts: all
+  gather_facts: yes
+  vars:
+    log_file: "/var/log/apache2/error.log"
+    analysis_lines: 1000
+
+  tasks:
+    - name: Check if log file exists
+      stat:
+        path: "{{ log_file }}"
+      register: log_stat
+
+    - name: Get total error count
+      shell: |
+        wc -l {{ log_file }} | awk '{print $1}'
+      register: total_errors
+      when: log_stat.stat.exists
+      changed_when: false
+
+    - name: Get last N lines from error log
+      shell: |
+        tail -{{ analysis_lines }} {{ log_file }}
+      register: recent_logs
+      when: log_stat.stat.exists
+      changed_when: false
+
+    - name: Count critical errors
+      shell: |
+        grep -i "error\|fatal\|critical" {{ log_file }} | wc -l
+      register: critical_count
+      when: log_stat.stat.exists
+      changed_when: false
+
+    - name: Find most common errors
+      shell: |
+        grep -i "error" {{ log_file }} | tail -100 | sed 's/.*\[/[/' | sort | uniq -c | sort -rn | head -5
+      register: common_errors
+      when: log_stat.stat.exists
+      changed_when: false
+
+    - name: Check for connection errors
+      shell: |
+        grep -i "connection" {{ log_file }} | wc -l
+      register: connection_errors
+      when: log_stat.stat.exists
+      changed_when: false
+
+    - name: Check for timeout errors
+      shell: |
+        grep -i "timeout" {{ log_file }} | wc -l
+      register: timeout_errors
+      when: log_stat.stat.exists
+      changed_when: false
+
+    - name: Display analysis results
+      debug:
+        msg: |
+          Log Analysis Results:
+          - Log file: {{ log_file }}
+          - Total lines: {{ total_errors.stdout | default('N/A') }}
+          - Critical errors: {{ critical_count.stdout | default('N/A') }}
+          - Connection errors: {{ connection_errors.stdout | default('N/A') }}
+          - Timeout errors: {{ timeout_errors.stdout | default('N/A') }}
+          
+          Most common errors:
+          {{ common_errors.stdout | default('No errors found') }}
+
+    - name: Generate analysis report
+      copy:
+        content: |
+          Log Analysis Report
+          Generated: {{ ansible_date_time.iso8601 }}
+          
+          Summary:
+          - Total errors: {{ total_errors.stdout | default('N/A') }}
+          - Critical errors: {{ critical_count.stdout | default('N/A') }}
+          - Connection errors: {{ connection_errors.stdout | default('N/A') }}
+          - Timeout errors: {{ timeout_errors.stdout | default('N/A') }}
+          
+          Most Common Errors:
+          {{ common_errors.stdout | default('No errors found') }}
+          
+          Recommendations:
+          1. Review error logs regularly
+          2. Monitor connection pool usage
+          3. Adjust timeout settings if needed
+          4. Consider log rotation policies
+        dest: "/tmp/log_analysis_report.txt"
+      when: log_stat.stat.exists

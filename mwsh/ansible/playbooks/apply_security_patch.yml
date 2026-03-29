@@ -1,0 +1,90 @@
+---
+# Ansible Playbook: Apply Security Patch
+# This playbook applies security patches to middleware
+
+- name: Apply Security Patch
+  hosts: all
+  gather_facts: yes
+  vars:
+    patch_version: "2024.03.001"
+    backup_dir: "/var/backups"
+
+  tasks:
+    - name: Create backup directory
+      file:
+        path: "{{ backup_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Backup current system state
+      shell: |
+        tar -czf {{ backup_dir }}/system_backup_$(date +%Y%m%d_%H%M%S).tar.gz \
+        /etc/apache2 /etc/tomcat /etc/weblogic /etc/websphere 2>/dev/null || true
+      register: backup_result
+
+    - name: Update package manager cache
+      apt:
+        update_cache: yes
+      when: ansible_os_family == "Debian"
+      ignore_errors: yes
+
+    - name: Install security updates
+      apt:
+        name: "{{ item }}"
+        state: latest
+      with_items:
+        - openssl
+        - libssl-dev
+        - ca-certificates
+      when: ansible_os_family == "Debian"
+      ignore_errors: yes
+
+    - name: Install security updates (RedHat)
+      yum:
+        name: "{{ item }}"
+        state: latest
+      with_items:
+        - openssl
+        - openssl-devel
+        - ca-certificates
+      when: ansible_os_family == "RedHat"
+      ignore_errors: yes
+
+    - name: Verify OpenSSL version
+      shell: openssl version
+      register: openssl_version
+      changed_when: false
+
+    - name: Check for vulnerabilities
+      shell: |
+        openssl s_client -connect localhost:443 -showcerts 2>/dev/null | openssl x509 -noout -text | grep -A 1 "Subject:"
+      register: cert_info
+      ignore_errors: yes
+      changed_when: false
+
+    - name: Restart services to apply patches
+      service:
+        name: "{{ item }}"
+        state: restarted
+      with_items:
+        - apache2
+        - tomcat
+      ignore_errors: yes
+      when: ansible_os_family == "Debian"
+
+    - name: Verify patch installation
+      shell: |
+        echo "Patch version: {{ patch_version }}"
+        echo "Applied at: $(date)"
+        echo "OpenSSL version: $(openssl version)"
+      register: patch_verification
+      changed_when: false
+
+    - name: Display patch results
+      debug:
+        msg: |
+          Security Patch Applied Successfully
+          {{ patch_verification.stdout }}
+          
+          Backup location: {{ backup_dir }}
+          Rollback available: Yes

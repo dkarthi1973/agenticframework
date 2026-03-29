@@ -1,0 +1,28 @@
+
+# LLM Integration endpoints
+@app.get("/api/llm/status")
+async def get_llm_status():
+    """Get LLM service status."""
+    return {
+        "llm_available": llm_service.is_available(),
+        "model": Config.LLM_MODEL if llm_service.is_available() else "N/A",
+        "temperature": Config.LLM_TEMPERATURE,
+        "status": "Active" if llm_service.is_available() else "Inactive"
+    }
+
+@app.post("/api/agents/execute-all")
+async def execute_all_agents():
+    """Execute all agents with LLM integration."""
+    try:
+        results = orchestrator.execute_all_agents()
+        db.add_agent_log("api", "execute_all_agents", "success", 
+                        "Executed all agents with LLM integration")
+        return results
+    except Exception as e:
+        db.add_agent_log("api", "execute_all_agents", "error", str(e))
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/api/agents/status")
+async def get_agents_status():
+    """Get status of all agents."""
+    return orchestrator.get_agent_status()

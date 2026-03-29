@@ -1,0 +1,65 @@
+---
+# Ansible Playbook: Optimize Performance
+# This playbook optimizes middleware performance
+
+- name: Optimize Middleware Performance
+  hosts: all
+  gather_facts: yes
+  vars:
+    optimization_type: "general"
+
+  tasks:
+    - name: Gather system information
+      setup:
+        filter: ansible_*
+
+    - name: Check current resource usage
+      shell: |
+        echo "CPU Usage: $(top -bn1 | grep 'Cpu(s)' | awk '{print $2}')"
+        echo "Memory Usage: $(free | grep Mem | awk '{printf("%.2f", $3/$2 * 100.0)}')"
+      register: current_usage
+      changed_when: false
+
+    - name: Display current usage
+      debug:
+        msg: "{{ current_usage.stdout_lines }}"
+
+    - name: Optimize CPU (increase thread pool)
+      lineinfile:
+        path: "/etc/apache2/mods-available/mpm_prefork.conf"
+        regexp: "^MaxRequestWorkers"
+        line: "MaxRequestWorkers 256"
+      when: optimization_type in ['cpu', 'general']
+      notify: restart apache
+
+    - name: Optimize memory (enable caching)
+      lineinfile:
+        path: "/etc/apache2/mods-available/cache.conf"
+        regexp: "^#CacheEnable"
+        line: "CacheEnable disk /"
+      when: optimization_type in ['memory', 'general']
+      notify: restart apache
+
+    - name: Enable compression
+      lineinfile:
+        path: "/etc/apache2/mods-available/deflate.conf"
+        regexp: "^#AddOutputFilterByType"
+        line: "AddOutputFilterByType DEFLATE text/html text/plain text/xml"
+      when: optimization_type in ['general']
+      notify: restart apache
+
+    - name: Verify optimization
+      shell: |
+        echo "Optimization completed at $(date)"
+      register: optimization_result
+      changed_when: false
+
+    - name: Display optimization result
+      debug:
+        msg: "{{ optimization_result.stdout }}"
+
+  handlers:
+    - name: restart apache
+      service:
+        name: apache2
+        state: restarted
