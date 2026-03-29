@@ -1,0 +1,43 @@
+# MAMP v2 — Python Dependencies
+#
+# Core SDK (required for sdk_run.py --mode agent/parallel/async):
+anthropic>=0.40.0
+#
+# Data validation (required):
+pydantic>=2.5.0
+#
+# Report generation (required for PDF):
+reportlab>=4.0.0
+#
+# Async support (stdlib — no install needed for asyncio)
+# anthropic[async] already included in anthropic>=0.40.0
+#
+# Optional — Ansible inventory source (UC-1):
+pyyaml>=6.0
+#
+# Optional — ServiceNow CMDB source (UC-1):
+requests>=2.31.0
+#
+# Optional — Streamlit dashboard (UC-5):
+streamlit>=1.30.0
+plotly>=5.18.0
+pandas>=2.1.0
+#
+# Optional — FastAPI REST wrapper (UC-4):
+fastapi>=0.109.0
+uvicorn>=0.27.0
+python-multipart>=0.0.6
+#
+# Optional — LangGraph nightly pipeline (UC-6):
+langgraph>=0.1.0
+langchain-anthropic>=0.1.0
+#
+# Optional — ChromaDB RAG patch history (UC-10):
+chromadb>=0.4.22
+#
+# Optional — Ansible playbook generator (UC-3):
+jinja2>=3.1.3
+#
+# Install all:       pip install -r requirements.txt
+# Install core only: pip install anthropic pydantic reportlab
+# Windows note:      pip install --break-system-packages if in a managed env
